@@ -1,0 +1,68 @@
+name: Trial with an unreleased build
+
+# Temporary: installs the formula from the archives a correxxt pull request built as a dry run of
+# its release workflow. Goes before this is merged.
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  trial:
+    name: Trial (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    env:
+      FORMULA: antiguru/correxxt/correxxt
+      TARGET: ${{ matrix.target }}
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
+      - name: Fetch the dry-run archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: "51254197636"
+        run: gh run download "$RUN" --repo antiguru/correxxt --name "release-$TARGET" --dir "$RUNNER_TEMP/asset"
+      - name: Point the formula at it
+        run: |
+          cd "$RUNNER_TEMP/asset"
+          ls -l
+          mv correxxt-*.tar.gz "correxxt-v0.1.0-$TARGET.tar.gz"
+          for t in aarch64-apple-darwin x86_64-unknown-linux-gnu; do
+            echo "$(shasum -a 256 "correxxt-v0.1.0-$TARGET.tar.gz" | cut -d ' ' -f 1)  correxxt-v0.1.0-$t.tar.gz"
+          done > SHA256SUMS
+          cd "$GITHUB_WORKSPACE"
+          bash scripts/update-formula.sh v0.1.0 "$RUNNER_TEMP/asset/SHA256SUMS"
+          sed -i.bak "s#https://github.com/antiguru/correxxt/releases/download/v0.1.0/#file://$RUNNER_TEMP/asset/#" Formula/correxxt.rb
+          rm Formula/correxxt.rb.bak
+          git diff
+      - run: brew install --formula "$FORMULA"
+      - run: brew test --verbose "$FORMULA"
+      - name: Homebrew changed no file
+        run: |
+          mkdir "$RUNNER_TEMP/tree"
+          tar -xzf "$RUNNER_TEMP"/asset/*.tar.gz -C "$RUNNER_TEMP/tree" --strip-components 1
+          for d in bin lib include; do diff -r "$RUNNER_TEMP/tree/$d" "$(brew --prefix correxxt)/$d"; done
+          rexx -e 'say 2 + 2'
+      - name: Signatures and quarantine
+        if: runner.os == 'macOS'
+        run: |
+          cd "$(brew --prefix correxxt)"
+          for f in bin/* lib/*.dylib; do echo "== $f"; codesign --verify --verbose "$f"; codesign -dv "$f" 2>&1 | grep Signature; xattr "$f"; done
+          otool -D lib/librexx.dylib lib/librexxapi.dylib
+          otool -L lib/librexxapi.dylib
+      - name: A shared queue
+        run: |
+          printf '%s\n' "q = rxqueue('create')" "call rxqueue 'set', q" "queue 'through the service'" 'parse pull line' "call rxqueue 'delete', q" 'say line' > "$RUNNER_TEMP/queue.rex"
+          rexx "$RUNNER_TEMP/queue.rex"
+          rxapi --stop || true
