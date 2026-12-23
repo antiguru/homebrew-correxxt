@@ -1,0 +1,37 @@
+name: Update the formula
+
+# Opens a pull request when correxxt has a newer release than the formula. It reads correxxt's
+# public releases, so correxxt needs no access to this repository and neither needs a secret.
+#
+# The pull request is made with `GITHUB_TOKEN`, so GitHub holds its test run until someone with
+# write access presses "Approve workflows to run" on it. The repository has to let GitHub Actions
+# create pull requests (Settings > Actions > General).
+#
+# GitHub pauses the schedule after 60 days without activity in the repository. "Run workflow" on
+# the Actions tab starts this by hand, which is also the quick way right after a release.
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: update-formula
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Look for a newer release
+    if: github.repository == 'antiguru/homebrew-correxxt' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # pushes the branch
+      pull-requests: write # opens the pull request
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Open a pull request for a newer release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/open-update.sh

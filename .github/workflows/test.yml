@@ -1,0 +1,58 @@
+name: Test
+
+# Installs the formula from the release files it names, on each system it supports, and runs its
+# test. The repository's rules require the last job, `Formula`, before a pull request can merge.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, ubuntu-24.04]
+    env:
+      FORMULA: antiguru/correxxt/correxxt
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      # Checks the pull request out as the tap `antiguru/correxxt` and trusts it.
+      - name: Set up Homebrew with this tap
+        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
+      - name: Check the style
+        run: brew style --formula "$FORMULA"
+      - name: Audit
+        run: brew audit --strict --formula "$FORMULA"
+      - name: The formula names a release
+        run: |
+          if grep -n 'PLACEHOLDER' Formula/correxxt.rb; then
+            echo "::error file=Formula/correxxt.rb::Run scripts/update-formula.sh once correxxt has a release"
+            exit 1
+          fi
+      - name: Install
+        run: brew install --formula "$FORMULA"
+      - name: Test
+        run: brew test "$FORMULA"
+
+  formula:
+    name: Formula
+    needs: install
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Every install passed
+        env:
+          RESULT: ${{ needs.install.result }}
+        run: test "$RESULT" = success
